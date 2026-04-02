@@ -1,5 +1,5 @@
 # TurtleBot4 WiFi Stress Test Report
-**Date:** April 2, 2026  
+**Date:** April 1, 2026  
 **Setup:** ASUS G14 Laptop ↔ TurtleBot4 Raspberry Pi (10.155.234.151) over Lab WiFi  
 **ROS 2 Distro:** Humble  
 
