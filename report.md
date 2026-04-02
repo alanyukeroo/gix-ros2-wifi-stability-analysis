@@ -126,7 +126,166 @@ Result: No significant improvement (~2.2 MB/s still). CycloneDDS interface restr
 
 ---
 
-## 7. Quick Reference Commands
+## 7. Resolution Stress Test — Full Scenario
+
+### Script: Raspi Publisher (`/tmp/big_pub.py`)
+
+Deploy this once on the Raspi via SSH, then reuse for all tests:
+
+```bash
+# SSH into Raspi
+ssh ubuntu@10.155.234.151
+
+# Create publisher script
+cat << 'EOF' > /tmp/big_pub.py
+import rclpy
+from rclpy.node import Node
+from sensor_msgs.msg import Image
+import numpy as np
+import sys
+
+width  = int(sys.argv[1]) if len(sys.argv) > 1 else 640
+height = int(sys.argv[2]) if len(sys.argv) > 2 else 480
+fps    = float(sys.argv[3]) if len(sys.argv) > 3 else 30.0
+
+class BigImagePub(Node):
+    def __init__(self):
+        super().__init__('big_image_pub')
+        self.pub = self.create_publisher(Image, '/big_image', 10)
+        self.timer = self.create_timer(1/fps, self.cb)
+        self.get_logger().info(f'Publishing {width}x{height} @ {fps}fps...')
+
+    def cb(self):
+        msg = Image()
+        msg.height = height
+        msg.width = width
+        msg.encoding = 'rgb8'
+        msg.step = width * 3
+        msg.data = np.random.randint(0, 255, width*height*3, dtype=np.uint8).tobytes()
+        self.pub.publish(msg)
+
+rclpy.init()
+rclpy.spin(BigImagePub())
+EOF
+```
+
+### Script: G14 Bandwidth Monitor (`/tmp/bw_monitor.sh`)
+
+```bash
+# On G14 — create monitor script
+cat << 'EOF' > /tmp/bw_monitor.sh
+#!/bin/bash
+export ROS_DOMAIN_ID=96
+TOPIC=${1:-/big_image}
+DURATION=${2:-15}
+echo "=== Monitoring $TOPIC for ${DURATION}s ==="
+timeout $DURATION ros2 topic bw $TOPIC
+echo ""
+echo "=== FPS Check ==="
+timeout $DURATION ros2 topic hz $TOPIC
+EOF
+chmod +x /tmp/bw_monitor.sh
+```
+
+---
+
+### Test Scenarios — Run in Order
+
+For each test: **start Raspi publisher first, then run G14 monitor.**
+
+#### Test 1 — 1080p @ 30fps
+```bash
+# [RASPI]
+export ROS_DOMAIN_ID=96
+python3 /tmp/big_pub.py 1920 1080 30
+
+# [G14]
+export ROS_DOMAIN_ID=96
+/tmp/bw_monitor.sh /big_image 20
+```
+
+#### Test 2 — 720p @ 30fps
+```bash
+# [RASPI]
+export ROS_DOMAIN_ID=96
+python3 /tmp/big_pub.py 1280 720 30
+
+# [G14]
+export ROS_DOMAIN_ID=96
+/tmp/bw_monitor.sh /big_image 20
+```
+
+#### Test 3 — 480p @ 30fps
+```bash
+# [RASPI]
+export ROS_DOMAIN_ID=96
+python3 /tmp/big_pub.py 640 480 30
+
+# [G14]
+export ROS_DOMAIN_ID=96
+/tmp/bw_monitor.sh /big_image 20
+```
+
+#### Test 4 — 480p @ 3fps (confirm ceiling, not FPS issue)
+```bash
+# [RASPI]
+export ROS_DOMAIN_ID=96
+python3 /tmp/big_pub.py 640 480 3
+
+# [G14]
+export ROS_DOMAIN_ID=96
+/tmp/bw_monitor.sh /big_image 20
+```
+
+#### Test 5 — 320x240 @ 30fps (find actual FPS ceiling)
+```bash
+# [RASPI]
+export ROS_DOMAIN_ID=96
+python3 /tmp/big_pub.py 320 240 30
+
+# [G14]
+export ROS_DOMAIN_ID=96
+/tmp/bw_monitor.sh /big_image 20
+```
+
+#### Test 6 — OAK-D Compressed Baseline (control/reference)
+```bash
+# [RASPI] — OAK-D already publishing, nothing to run
+
+# [G14] Terminal 1
+export ROS_DOMAIN_ID=96
+/tmp/bw_monitor.sh /oakd/right/image_raw/compressed 20
+
+# [G14] Terminal 2 — monitor raw WiFi simultaneously
+sudo iftop -i wlp3s0
+```
+
+#### Test 7 — iperf3 Raw WiFi Baseline
+```bash
+# [RASPI]
+iperf3 -s
+
+# [G14]
+iperf3 -c 10.155.234.151 -t 30 -P 4
+```
+
+---
+
+### Expected Results Table (fill in during testing)
+
+| Test | Resolution | FPS Target | Msg Size (MB) | BW Actual | FPS Actual |
+|---|---|---|---|---|---|
+| 1 | 1920×1080 | 30 | 6.22 | | |
+| 2 | 1280×720 | 30 | 2.76 | | |
+| 3 | 640×480 | 30 | 0.92 | | |
+| 4 | 640×480 | 3 | 0.92 | | |
+| 5 | 320×240 | 30 | 0.22 | | |
+| 6 | OAK-D compressed | ~6 | ~0.021 | | |
+| 7 | iperf3 raw | — | — | | |
+
+---
+
+## 8. Quick Reference Commands
 
 ```bash
 # Set environment
